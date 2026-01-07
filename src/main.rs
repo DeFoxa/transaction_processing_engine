@@ -6,7 +6,7 @@ use futures::future::join_all;
 use ingest::FileSource;
 use output::CsvOutput;
 use std::collections::HashMap;
-use types::ClientId;
+use types::{ClientId, TxType};
 
 mod account;
 mod cli;
@@ -31,10 +31,24 @@ async fn main() {
         .flatten()
         .filter_map(pipeline::validate);
 
+    // NOTE: transaction type match block is required to avoid cases where
+    // dispute/resolve/chargeback is called on a non-existent client. Below logic ignores such
+    // cases (this should match the spec as no account -> no_tx to reference, though t's not mentioned
+    // explicitly).
+    // No wildcard pattern is used because we want to throw a non-exhaustive compile error if
+    // TxType is extended.
     for tx in txs {
-        let addr = registry
-            .entry(tx.client)
-            .or_insert_with(|| AccountActor::new(tx.client).start());
+        let addr = match tx.tx_type {
+            TxType::Deposit | TxType::Withdrawal => registry
+                .entry(tx.client)
+                .or_insert_with(|| AccountActor::new(tx.client).start()),
+            TxType::Dispute | TxType::Resolve | TxType::Chargeback => {
+                match registry.get(&tx.client) {
+                    Some(addr) => addr,
+                    None => continue,
+                }
+            }
+        };
         addr.do_send(ProcessTx(tx));
     }
 
