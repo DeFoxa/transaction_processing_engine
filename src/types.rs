@@ -78,4 +78,59 @@ impl Account {
     pub fn total(&self) -> Decimal {
         self.available + self.held
     }
+
+    pub fn deposit(&mut self, tx: TxId, amt: Decimal) {
+        if self.locked || self.transactions.contains_key(&tx) {
+            return;
+        }
+        self.available += amt;
+        self.transactions.insert(tx, StoredTx { amount: amt, state: TxState::Normal });
+    }
+
+    pub fn withdraw(&mut self, tx: TxId, amt: Decimal) {
+        if self.locked || self.transactions.contains_key(&tx) || self.available < amt {
+            return;
+        }
+        self.available -= amt;
+        self.transactions.insert(tx, StoredTx { amount: amt, state: TxState::Normal });
+    }
+
+    // NOTE: get_mut needed because StoredTx.state changes through dispute lifecycle,
+    // even though amount is conceptually immutable. Alternative would be separate maps
+    // for amounts vs states, but single lookup is simpler here.
+    pub fn dispute(&mut self, tx: TxId) {
+        if self.locked {
+            return;
+        }
+        if let Some(stored) = self.transactions.get_mut(&tx) {
+            if stored.state != TxState::Normal {
+                return;
+            }
+            self.available -= stored.amount;
+            self.held += stored.amount;
+            stored.state = TxState::Disputed;
+        }
+    }
+
+    pub fn resolve(&mut self, tx: TxId) {
+        if let Some(stored) = self.transactions.get_mut(&tx) {
+            if stored.state != TxState::Disputed {
+                return;
+            }
+            self.held -= stored.amount;
+            self.available += stored.amount;
+            stored.state = TxState::Resolved;
+        }
+    }
+
+    pub fn chargeback(&mut self, tx: TxId) {
+        if let Some(stored) = self.transactions.get_mut(&tx) {
+            if stored.state != TxState::Disputed {
+                return;
+            }
+            self.held -= stored.amount;
+            stored.state = TxState::ChargedBack;
+            self.locked = true;
+        }
+    }
 }
