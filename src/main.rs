@@ -1,17 +1,19 @@
 #![allow(warnings)]
+use account::{AccountActor, ProcessTx, State};
+use actix::prelude::*;
+use clap::Parser;
+use futures::future::join_all;
+use ingest::FileSource;
+use output::CsvOutput;
+use std::collections::HashMap;
+use types::ClientId;
+
 mod account;
 mod cli;
 mod ingest;
 mod output;
 mod pipeline;
 mod types;
-
-use account::{AccountActor, ProcessTx};
-use actix::prelude::*;
-use clap::Parser;
-use ingest::FileSource;
-use std::collections::HashMap;
-use types::ClientId;
 
 #[actix_rt::main]
 async fn main() {
@@ -35,4 +37,15 @@ async fn main() {
             .or_insert_with(|| AccountActor::new(tx.client).start());
         addr.do_send(ProcessTx(tx));
     }
+
+    let mut out = CsvOutput::stdout();
+
+    let futures: Vec<_> = registry.values().map(|addr| addr.send(State)).collect();
+    let states = join_all(futures).await;
+
+    for state in states.into_iter().flatten() {
+        let _ = out.write(&state);
+    }
+
+    let _ = out.flush();
 }
