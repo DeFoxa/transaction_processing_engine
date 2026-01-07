@@ -4,3 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+actix = "0.13.5"
+actix-rt = "2.11.0"
+clap = { version = "4.5.54", features = ["derive"] }
+csv = "1.4.0"
+rust_decimal = { version = "1.39.0", features = ["serde"] }
+serde = { version = "1.0.228", features = ["derive"] }
