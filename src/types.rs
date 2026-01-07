@@ -80,19 +80,26 @@ impl Account {
     }
 
     pub fn deposit(&mut self, tx: TxId, amt: Decimal) {
-        if self.locked || self.transactions.contains_key(&tx) {
+        if self.transactions.contains_key(&tx) {
             return;
         }
         self.available += amt;
-        self.transactions.insert(tx, StoredTx { amount: amt, state: TxState::Normal });
+        self.transactions.insert(
+            tx,
+            StoredTx {
+                amount: amt,
+                state: TxState::Normal,
+            },
+        );
     }
 
-    pub fn withdraw(&mut self, tx: TxId, amt: Decimal) {
-        if self.locked || self.transactions.contains_key(&tx) || self.available < amt {
+    // NOTE: withdrawals not stored - only deposits can be disputed, and spec guarantees
+    // globally unique tx IDs so no need for cross-type duplicate detection
+    pub fn withdraw(&mut self, amt: Decimal) {
+        if self.locked || self.available < amt {
             return;
         }
         self.available -= amt;
-        self.transactions.insert(tx, StoredTx { amount: amt, state: TxState::Normal });
     }
 
     // NOTE: get_mut needed because StoredTx.state changes through dispute lifecycle,
@@ -131,6 +138,122 @@ impl Account {
             self.held -= stored.amount;
             stored.state = TxState::ChargedBack;
             self.locked = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal_macros::dec;
+
+    fn funded(amt: i64) -> Account {
+        let mut acc = Account::new();
+        acc.deposit(TxId(1), Decimal::from(amt));
+        acc
+    }
+
+    // edge cases
+
+    #[test]
+    fn dispute_after_partial_withdraw() {
+        // NOTE: negative available after dispute on partially withdrawn deposit. This is an
+        // assumption made, which should be represented in documentation
+        let mut acc = funded(100);
+
+        acc.withdraw(dec!(60));
+        acc.dispute(TxId(1));
+
+        assert_eq!(acc.available, dec!(-60));
+        assert_eq!(acc.held, dec!(100));
+    }
+
+    #[test]
+    fn locked_allows_deposit() {
+        // NOTE: Also an assumption that should be noted in documentation. Assumption: deposits are
+        // allowed to locked accounts.
+        // TODO: re-read and reconsider this later
+        let mut acc = funded(100);
+        acc.dispute(TxId(1));
+        acc.chargeback(TxId(1));
+        acc.deposit(TxId(2), dec!(50));
+
+        assert_eq!(acc.available, dec!(50));
+        assert!(acc.locked);
+    }
+
+    #[test]
+    fn locked_blocks_withdraw() {
+        let mut acc = funded(100);
+        acc.dispute(TxId(1));
+        acc.chargeback(TxId(1));
+        acc.deposit(TxId(2), dec!(50));
+        acc.withdraw(dec!(25));
+
+        assert_eq!(acc.available, dec!(50)); //unchanged
+    }
+
+    #[test]
+    fn locked_blocks_dispute() {
+        let mut acc = Account::new();
+
+        acc.deposit(TxId(1), dec!(100));
+        acc.deposit(TxId(2), dec!(50));
+        acc.dispute(TxId(1));
+        acc.chargeback(TxId(1));
+        acc.dispute(TxId(2)); // should be ignored
+
+        assert_eq!(acc.held, dec!(0)); // tx2 not held
+    }
+
+    #[test]
+    fn duplicate_tx_ignored() {
+        let mut acc = Account::new();
+
+        acc.deposit(TxId(1), dec!(100));
+        acc.deposit(TxId(1), dec!(999));
+
+        assert_eq!(acc.available, dec!(100));
+    }
+
+    // NOTE: state transitions
+
+    #[test]
+    fn state_transitions() {
+        let cases = [
+            (TxState::Normal, "dispute", Some(TxState::Disputed)),
+            (TxState::Disputed, "resolve", Some(TxState::Resolved)),
+            (TxState::Disputed, "chargeback", Some(TxState::ChargedBack)),
+            (TxState::Normal, "resolve", None),      // ignored
+            (TxState::Normal, "chargeback", None),   // ignored
+            (TxState::Resolved, "dispute", None),    // terminal
+            (TxState::ChargedBack, "dispute", None), // terminal
+        ];
+
+        for (initial, action, expected) in cases {
+            let mut acc = Account::new();
+            acc.deposit(TxId(1), dec!(100));
+            acc.transactions.get_mut(&TxId(1)).unwrap().state = initial;
+            if initial == TxState::Disputed {
+                acc.available = dec!(0);
+                acc.held = dec!(100);
+            }
+
+            match action {
+                "dispute" => acc.dispute(TxId(1)),
+                "resolve" => acc.resolve(TxId(1)),
+                "chargeback" => acc.chargeback(TxId(1)),
+                _ => panic!(),
+            }
+
+            let new_state = acc.transactions[&TxId(1)].state;
+            match expected {
+                Some(exp) => assert_eq!(new_state, exp, "{initial:?} + {action}"),
+                None => assert_eq!(
+                    new_state, initial,
+                    "{initial:?} + {action} should be ignored"
+                ),
+            }
         }
     }
 }

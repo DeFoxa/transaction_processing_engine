@@ -40,7 +40,7 @@ impl Handler<ProcessTx> for AccountActor {
             }
             TxType::Withdrawal => {
                 if let Some(amt) = tx.amt {
-                    self.engine.withdraw(tx.tx, amt);
+                    self.engine.withdraw(amt);
                 }
             }
             TxType::Dispute => self.engine.dispute(tx.tx),
