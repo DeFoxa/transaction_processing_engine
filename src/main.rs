@@ -31,12 +31,19 @@ async fn main() {
         .flatten()
         .filter_map(pipeline::validate);
 
-    // NOTE: transaction type match block is required to avoid cases where
-    // dispute/resolve/chargeback is called on a non-existent client. Below logic ignores such
-    // cases (this should match the spec as no account -> no_tx to reference, though t's not mentioned
-    // explicitly).
-    // No wildcard pattern is used because we want to throw a non-exhaustive compile error if
-    // TxType is extended.
+    // NOTE:
+    // - Dispute/resolve/chargeback on non-existent client is ignored per spec:
+    //   "If the tx specified doesn't exist you can ignore it." Non-existent client
+    //   has no transactions, so referenced tx cannot exist.
+    //
+    // - Withdrawal on non-existent client is ambiguous. Spec says "If a client doesn't
+    //   exist create a new record". I'm interpreting this literally: create the client,
+    //   withdrawal fails (insufficient funds), client appears in output with zero balance.
+    //   It was found in testing that this could cause output mismatches depending on whether
+    //   the test system expects the failed transaction to be ignored entirely.
+    //
+    // - No wildcard pattern — forces compile error if TxType variants are extended.
+
     for tx in txs {
         let addr = match tx.tx_type {
             TxType::Deposit | TxType::Withdrawal => registry
