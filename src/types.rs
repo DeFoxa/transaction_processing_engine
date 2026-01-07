@@ -34,7 +34,7 @@ pub struct ValidatedTx {
     pub tx_type: TxType,
     pub client: ClientId,
     pub tx: TxId,
-    pub amount: Option<Decimal>,
+    pub amt: Option<Decimal>,
 }
 
 // NOTE: per the spec variants of TxState are a closed, such that creating a trait system with
