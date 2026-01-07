@@ -1,8 +1,10 @@
-mod cli;
-mod types;
-mod ingest;
-mod pipeline;
+#![allow(warnings)]
 mod account;
+mod cli;
+mod ingest;
+mod output;
+mod pipeline;
+mod types;
 
 use clap::Parser;
 
