@@ -52,47 +52,104 @@ mod tests {
         }
     }
 
+    fn raw_full(ty: &str, client: u16, tx: u32, amt: Option<&str>) -> NormalizedTx {
+        NormalizedTx {
+            tx_type: ty.to_string(),
+            client,
+            tx,
+            amount: amt.map(String::from),
+        }
+    }
+
+    // TYPE PARSING
+
     #[test]
-    fn tx_type_parsing() {
+    fn tx_type_case_insensitive() {
         let cases = [
-            ("deposit", Some(TxType::Deposit)),
-            ("DEPOSIT", Some(TxType::Deposit)),
-            ("Withdrawal", Some(TxType::Withdrawal)),
-            ("dispute", Some(TxType::Dispute)),
-            ("resolve", Some(TxType::Resolve)),
-            ("chargeback", Some(TxType::Chargeback)),
-            ("invalid", None),
-            ("", None),
+            ("deposit", TxType::Deposit),
+            ("DEPOSIT", TxType::Deposit),
+            ("Deposit", TxType::Deposit),
+            ("withdrawal", TxType::Withdrawal),
+            ("WITHDRAWAL", TxType::Withdrawal),
+            ("Withdrawal", TxType::Withdrawal),
+            ("dispute", TxType::Dispute),
+            ("DISPUTE", TxType::Dispute),
+            ("resolve", TxType::Resolve),
+            ("RESOLVE", TxType::Resolve),
+            ("chargeback", TxType::Chargeback),
+            ("CHARGEBACK", TxType::Chargeback),
         ];
         for (ty, expected) in cases {
             let result = validate(raw(ty, Some("100")));
-            assert_eq!(result.map(|v| v.tx_type), expected, "type: {ty}");
+            assert_eq!(result.map(|v| v.tx_type), Some(expected), "type: {ty}");
         }
     }
 
     #[test]
-    fn amount_handling() {
-        // (tx_type, amount_str, should_pass, expected_amt)
-        let pass_cases = [
-            ("deposit", "123.45", Some(dec!(123.45))),
-            ("deposit", "100.123456", Some(dec!(100.1234))), // truncated
-            ("dispute", "", None),                           // no amount needed
-        ];
-        for (ty, amt, exp_amt) in pass_cases {
-            let input = if amt.is_empty() { None } else { Some(amt) };
-            let v = validate(raw(ty, input)).expect(&format!("{ty} should pass"));
-            assert_eq!(v.amt, exp_amt, "{ty}");
-        }
+    fn invalid_type_rejected() {
+        let cases = ["invalid", "", "UNKNOWN", "depositt", "withdrawall"];
 
-        let fail_cases = [
-            ("deposit", Some("0")),   // zero
-            ("deposit", Some("-50")), // negative
-            ("deposit", None),        // missing
-            ("withdrawal", None),     // missing
-            ("deposit", Some("abc")), // invalid
-        ];
-        for (ty, amt) in fail_cases {
-            assert!(validate(raw(ty, amt)).is_none(), "{ty} {amt:?} should fail");
+        for ty in cases {
+            assert!(
+                validate(raw(ty, Some("100"))).is_none(),
+                "type {ty} should be rejected"
+            );
         }
+    }
+
+    // AMOUNT VALIDATION
+    //
+    #[test]
+    fn valid_amounts() {
+        let cases = [
+            ("100", dec!(100)),
+            ("100.0", dec!(100)),
+            ("100.1234", dec!(100.1234)),
+            ("0.0001", dec!(0.0001)),
+            ("999999.9999", dec!(999999.9999)),
+        ];
+        for (amt, expected) in cases {
+            let v = validate(raw("deposit", Some(amt))).expect(&format!("{amt} should pass"));
+            assert_eq!(v.amt, Some(expected), "amount: {amt}");
+        }
+    }
+
+    #[test]
+    fn zero_amount_rejected() {
+        let cases = ["0", "0.0", "0.0000", "0.00000"];
+        for amt in cases {
+            assert!(
+                validate(raw("deposit", Some(amt))).is_none(),
+                "zero {amt} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn negative_amount_rejected() {
+        let cases = ["-1", "-50.0", "-.5", "-0.0001"];
+        for amt in cases {
+            assert!(
+                validate(raw("deposit", Some(amt))).is_none(),
+                "negative {amt} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn incorrect_amount_format_rejected() {
+        let cases = ["abc", "12.34.56", "", "100,00", "1 00", "NaN", "inf"];
+        for amt in cases {
+            assert!(
+                validate(raw("deposit", Some(amt))).is_none(),
+                "malformed {amt} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn missing_amount_for_deposit_withdrawal() {
+        assert!(validate(raw("deposit", None)).is_none());
+        assert!(validate(raw("withdrawal", None)).is_none());
     }
 }
