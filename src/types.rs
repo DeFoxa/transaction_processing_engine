@@ -2,10 +2,9 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use std::collections::HashMap;
 
-// NormalizedTx/ValidatedTx naming chosen to make data flow state explicit at type level,
-// reducing ambiguity about whether validation has occurred when reading pipeline code.
-// Pipeline accepts Iterator<Item = T> where T: Into<NormalizedTx>, allowing different
-// sources (file, TCP, etc.) to provide their own types that normalize to this common format.
+// NOTE:NormalizedTx/ValidatedTx naming chosen to make data flow state explicit at type level. As well,
+// the pipeline will accept Iterator<Item = T> where T: Into<NormalizedTx>, allowing different sources (file, TCP, etc)
+// to provide their own types that normalize to this format.
 #[derive(Debug, Deserialize)]
 pub struct NormalizedTx {
     #[serde(rename = "type")]
@@ -20,6 +19,23 @@ pub struct ClientId(pub u16);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TxId(pub u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TxType {
+    Deposit,
+    Withdrawal,
+    Dispute,
+    Resolve,
+    Chargeback,
+}
+
+#[derive(Debug, Clone)]
+pub struct ValidatedTx {
+    pub tx_type: TxType,
+    pub client: ClientId,
+    pub tx: TxId,
+    pub amount: Option<Decimal>,
+}
 
 // NOTE: per the spec variants of TxState are a closed, such that creating a trait system with
 // constrained generics doesn't make sense. Also, we do not have variants of Disputed (e.g.
