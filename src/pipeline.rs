@@ -37,3 +37,62 @@ pub fn validate(tx: NormalizedTx) -> Option<ValidatedTx> {
         amt,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal_macros::dec;
+
+    fn raw(ty: &str, amt: Option<&str>) -> NormalizedTx {
+        NormalizedTx {
+            tx_type: ty.to_string(),
+            client: 1,
+            tx: 1,
+            amount: amt.map(String::from),
+        }
+    }
+
+    #[test]
+    fn tx_type_parsing() {
+        let cases = [
+            ("deposit", Some(TxType::Deposit)),
+            ("DEPOSIT", Some(TxType::Deposit)),
+            ("Withdrawal", Some(TxType::Withdrawal)),
+            ("dispute", Some(TxType::Dispute)),
+            ("resolve", Some(TxType::Resolve)),
+            ("chargeback", Some(TxType::Chargeback)),
+            ("invalid", None),
+            ("", None),
+        ];
+        for (ty, expected) in cases {
+            let result = validate(raw(ty, Some("100")));
+            assert_eq!(result.map(|v| v.tx_type), expected, "type: {ty}");
+        }
+    }
+
+    #[test]
+    fn amount_handling() {
+        // (tx_type, amount_str, should_pass, expected_amt)
+        let pass_cases = [
+            ("deposit", "123.45", Some(dec!(123.45))),
+            ("deposit", "100.123456", Some(dec!(100.1234))), // truncated
+            ("dispute", "", None),                           // no amount needed
+        ];
+        for (ty, amt, exp_amt) in pass_cases {
+            let input = if amt.is_empty() { None } else { Some(amt) };
+            let v = validate(raw(ty, input)).expect(&format!("{ty} should pass"));
+            assert_eq!(v.amt, exp_amt, "{ty}");
+        }
+
+        let fail_cases = [
+            ("deposit", Some("0")),   // zero
+            ("deposit", Some("-50")), // negative
+            ("deposit", None),        // missing
+            ("withdrawal", None),     // missing
+            ("deposit", Some("abc")), // invalid
+        ];
+        for (ty, amt) in fail_cases {
+            assert!(validate(raw(ty, amt)).is_none(), "{ty} {amt:?} should fail");
+        }
+    }
+}
