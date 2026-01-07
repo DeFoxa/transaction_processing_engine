@@ -1,3 +1,4 @@
+use actix::dev::MessageResponse;
 use actix::prelude::*;
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -39,7 +40,7 @@ impl Handler<ProcessTx> for AccountActor {
             }
             TxType::Withdrawal => {
                 if let Some(amt) = tx.amt {
-                    self.engine.withdraw(tx.tx, amt);
+                    self.engine.withdraw(amt);
                 }
             }
             TxType::Dispute => self.engine.dispute(tx.tx),
@@ -56,6 +57,18 @@ pub struct AccountState {
     pub held: Decimal,
     pub total: Decimal,
     pub locked: bool,
+}
+
+impl<A, M> MessageResponse<A, M> for AccountState
+where
+    A: Actor,
+    M: Message<Result = AccountState>,
+{
+    fn handle(self, _ctx: &mut A::Context, tx: Option<actix::prelude::dev::OneshotSender<M::Result>>) {
+        if let Some(tx) = tx {
+            let _ = tx.send(self);
+        }
+    }
 }
 
 #[derive(Message)]
