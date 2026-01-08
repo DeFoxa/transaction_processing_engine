@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use crate::account::AccountState;
+use crate::actor::AccountState;
 
 pub struct CsvOutput<W: Write> {
     writer: csv::Writer<W>,

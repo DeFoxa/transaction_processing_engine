@@ -1,4 +1,4 @@
-use account::{AccountActor, ProcessTx, State};
+use actor::{AccountActor, ProcessTx, State};
 use actix::prelude::*;
 use clap::Parser;
 use futures::future::join_all;
@@ -7,7 +7,7 @@ use output::CsvOutput;
 use std::collections::HashMap;
 use types::{ClientId, TxType};
 
-mod account;
+mod actor;
 mod cli;
 mod ingest;
 mod output;
