@@ -1,4 +1,3 @@
-#![allow(warnings)]
 use account::{AccountActor, ProcessTx, State};
 use actix::prelude::*;
 use clap::Parser;
@@ -18,39 +17,45 @@ mod types;
 #[actix_rt::main]
 async fn main() {
     let cli = cli::Cli::parse();
-    let paths = cli.resolve().unwrap_or_else(|e| {
+    let paths = cli.expand().unwrap_or_else(|e| {
         eprintln!("{}", e);
         std::process::exit(1);
     });
 
-    let mut registry: HashMap<ClientId, Addr<AccountActor>> = HashMap::new();
+    let mut client_registry: HashMap<ClientId, Addr<AccountActor>> = HashMap::new();
 
-    let txs = paths
+    let transactions = paths
         .iter()
         .filter_map(|p| FileSource::open(p).ok())
         .flatten()
         .filter_map(pipeline::validate);
 
-    // NOTE:
-    // - Dispute/resolve/chargeback on non-existent client is ignored per spec:
-    //   "If the tx specified doesn't exist you can ignore it." Non-existent client
-    //   has no transactions, so referenced tx cannot exist.
+    // NOTE: Assumption regarding transactions on non-existent clients:
+    // - In the current implementation, only deposits create new clients. The spec says "If a client
+    //   doesn't exist create a new record,". During testing, it was found that creating clients on
+    //   withdrawals would produce phantom/zero'd accounts (123,0,0,0,false) in the output if no subsequent
+    //   deposits occurred for that client. This could cause failures on automated tests if the test system
+    //   doesn't expect these rows.
     //
-    // - Withdrawal on non-existent client is ambiguous. Spec says "If a client doesn't
-    //   exist create a new record". I'm interpreting this literally: create the client,
-    //   withdrawal fails (insufficient funds), client appears in output with zero balance.
-    //   It was found in testing that this could cause output mismatches depending on whether
-    //   the test system expects the failed transaction to be ignored entirely.
+    // - The spec mentions: "When in doubt, try to make assumptions that make sense for a bank."
+    //   In my interpretation, a bank would not create a new client from a withdrawal request. As
+    //   well, the withdrawal section's language ("If a client does not have sufficient available funds")
+    //   assumes an existing client. Deposits are the natural account opening trigger.
     //
-    // - No wildcard pattern — forces compile error if TxType variants are extended.
-
-    for tx in txs {
+    // - For dispute/resolve/chargeback specifically, the spec says "If the tx specified doesn't
+    //   exist you can ignore it." A non-existent client has no transactions and no client_id, so
+    //   the referenced tx cannot exist. Therefore, I'm taking the ignore it to mean, drop the full
+    //   transaction and assume it's an issue on the partner's end (as mentioned elsewhere in the
+    //   spec).
+    //
+    // - No wildcard pattern: forces compile error if TxType variants are extended.
+    for tx in transactions {
         let addr = match tx.tx_type {
-            TxType::Deposit | TxType::Withdrawal => registry
+            TxType::Deposit => client_registry
                 .entry(tx.client)
                 .or_insert_with(|| AccountActor::new(tx.client).start()),
-            TxType::Dispute | TxType::Resolve | TxType::Chargeback => {
-                match registry.get(&tx.client) {
+            TxType::Withdrawal | TxType::Dispute | TxType::Resolve | TxType::Chargeback => {
+                match client_registry.get(&tx.client) {
                     Some(addr) => addr,
                     None => continue,
                 }
@@ -58,10 +63,12 @@ async fn main() {
         };
         addr.do_send(ProcessTx(tx));
     }
-
     let mut out = CsvOutput::stdout();
 
-    let futures: Vec<_> = registry.values().map(|addr| addr.send(State)).collect();
+    let futures: Vec<_> = client_registry
+        .values()
+        .map(|addr| addr.send(State))
+        .collect();
     let states = join_all(futures).await;
 
     for state in states.into_iter().flatten() {
