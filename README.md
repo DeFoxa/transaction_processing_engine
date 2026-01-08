@@ -15,7 +15,7 @@
   - [Decimal Precision](#decimal-precision)
 - [Design Rationale](#design-rationale-detailed-explanation-of-my-thought-process)
   - [Why Actor Model](#why-actor-model)
-  - [Influence: State Machine Replication](#influence-state-machine-replication)
+  - [Influence: IoC & State Machine Replication](#influence-state-machine-replication)
 - [Assumptions](#assumptions)
 - [Error Handling](#error-handling)
 - [Correctness & Testing](#correctness--testing)
@@ -336,13 +336,13 @@ CSV ingestion is fully streaming with O(1) memory relative to file size:
 
 ### Performance
 
-Benchmarks on Apple Silicon (release build):
+Quick benchmarks on Apple Silicon (release build):
 - 1M transactions
   - ~0.56s, ~1.8M tx/sec
 - 10M transactions
   - ~5.3s, ~1.9M tx/sec
 
-Linear scaling. Bottleneck is likely sequential CSV parsing, not actor processing.
+Shows linear scaling. Based on concurrenc model, any bottleneck is likely sequential CSV ingestion/parsing, not actor processing (though this isn't formally confirmed with proper profiling). 
 
 ### Memory
 
@@ -410,7 +410,8 @@ Minimal dependencies, all well-established crates.
 | A8 | Chargedback transactions are terminal |
 | A9 | Locked accounts block new disputes |
 
-*These IDs are referenced in code comments and test names within the codebase.*
+*These IDs are referenced in code comments and test names within the codebase. Not all assumptions are included in the reference list, only assumptions that required the simplified notation within the codebase*
+
 
 
 ### AI Disclaimer
