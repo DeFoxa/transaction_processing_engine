@@ -64,7 +64,11 @@ where
     A: Actor,
     M: Message<Result = AccountState>,
 {
-    fn handle(self, _ctx: &mut A::Context, tx: Option<actix::prelude::dev::OneshotSender<M::Result>>) {
+    fn handle(
+        self,
+        _ctx: &mut A::Context,
+        tx: Option<actix::prelude::dev::OneshotSender<M::Result>>,
+    ) {
         if let Some(tx) = tx {
             let _ = tx.send(self);
         }
